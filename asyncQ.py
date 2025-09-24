@@ -1,6 +1,7 @@
 import asyncio
 import uuid
 from enum import Enum
+from typing import Dict, Any
 
 class TaskStatus(Enum):
     PENDING     = "pending"
@@ -10,7 +11,7 @@ class TaskStatus(Enum):
 
 class AsyncTaskQueue:
     def __init__(self):
-        self.tasks: {}
+        self.tasks: Dict[str, Dict[str, Any]] = {}
         self.queue = asyncio.Queue()
         self.is_running = False
         self._worker_task = None
@@ -43,10 +44,10 @@ class AsyncTaskQueue:
     async def _worker(self):
         while self.is_running or not self.queue.empty():
             try:
-                task_id = await asyncio.wait_for(self.queue.get())
+                task_id = await asyncio.wait_for(self.queue.get(),timeout=60)
                 
                 task = self.tasks[task_id]
-                task['status'] = TaskStatus.RUNNING
+                task['status'] = TaskStatus.IN_PROGRESS
                 
                 try:
                     result = await task['function'](*task['args'])
@@ -55,7 +56,6 @@ class AsyncTaskQueue:
                     task['result'] = result
                     
                 except Exception as e:
-                    task['status'] = TaskStatus.FAILED
                     task['error'] = str(e)
                 
                 finally:

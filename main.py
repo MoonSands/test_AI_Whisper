@@ -1,11 +1,16 @@
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
-from fastapi.encoders import jsonable_encoder 
 from transcribe_file import transcribe_file
 import asyncQ
+from pydantic import BaseModel
+from contextlib import asynccontextmanager
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await task_queue.start()
+    yield
+    await task_queue.stop()
 
-app = FastAPI()
+app = FastAPI(lifespan = lifespan)
  
 # 1. Создание задачи транскрибации
 # POST /api/v1/create_task
@@ -34,12 +39,13 @@ app = FastAPI()
 
 task_queue = asyncQ.AsyncTaskQueue()
 
+class TaskRequest(BaseModel):
+    file_path: str
+
 @app.post("/api/v1/create_task")
-async def create_task(file_path):
-    task_id = await task_queue.add_task(transcribe_file, file_path)
-    data = {"task_id": task_id}
-    json_data = jsonable_encoder(data)
-    return JSONResponse(content=json_data)
+async def create_task(request: TaskRequest):
+    task_id = await task_queue.add_task(transcribe_file, request.file_path)
+    return {"task_id": task_id}
 
 @app.get("/api/v1/status/{task_id}")
 def get_status(task_id):
@@ -48,5 +54,4 @@ def get_status(task_id):
         data = {"error": "Task not found"}
     else:
         data = {"status":status}
-    json_data = jsonable_encoder(data)
-    return JSONResponse(content=json_data)
+    return data

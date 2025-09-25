@@ -1,7 +1,6 @@
 import asyncio
 import uuid
 from enum import Enum
-from typing import Dict, Any
 
 class TaskStatus(Enum):
     PENDING     = "pending"
@@ -11,7 +10,7 @@ class TaskStatus(Enum):
 
 class AsyncTaskQueue:
     def __init__(self):
-        self.tasks: Dict[str, Dict[str, Any]] = {}
+        self.tasks = []
         self.queue = asyncio.Queue()
         self.is_running = False
         self._worker_task = None
@@ -19,7 +18,7 @@ class AsyncTaskQueue:
     async def add_task(self, task_func, *args):
         task_id = str(uuid.uuid4())
         
-        self.tasks[task_id] = {
+        new_task = {
             'id': task_id,
             'status': TaskStatus.PENDING,
             'function': task_func,
@@ -28,25 +27,33 @@ class AsyncTaskQueue:
             'error': None
         }
         
+        self.tasks.append(new_task)
         await self.queue.put(task_id)
         return task_id
 
     def get_task_status(self, task_id):
-        if task_id not in self.tasks:
+        task = self._find_task_by_id(task_id)
+        if not task:
             return None
         
-        task = self.tasks[task_id].copy()
-        task.pop('function', None)
-        task.pop('args', None)
+        task_copy = task.copy()
+        task_copy.pop('function', None)
+        task_copy.pop('args', None)
+
+        task_copy['position'] = self._get_queue_position(task_id)
         
-        return task
+        return task_copy
 
     async def _worker(self):
         while self.is_running or not self.queue.empty():
             try:
                 task_id = await asyncio.wait_for(self.queue.get(),timeout=60)
                 
-                task = self.tasks[task_id]
+                task = self._find_task_by_id(task_id)
+                if not task:
+                    self.queue.task_done()
+                    continue
+
                 task['status'] = TaskStatus.IN_PROGRESS
                 
                 try:
@@ -74,3 +81,19 @@ class AsyncTaskQueue:
             await self._worker_task
             self._worker_task = None
 
+    def _find_task_by_id(self, task_id):
+        for task in self.tasks:
+            if task['id'] == task_id:
+                return task
+        return None
+    
+    def _get_queue_position(self, task_id):
+        queue_tasks = []
+        for task in self.tasks:
+            if task['status'] in [TaskStatus.PENDING, TaskStatus.IN_PROGRESS]:
+                queue_tasks.append(task['id'])
+        
+        if task_id in queue_tasks:
+            return queue_tasks.index(task_id) + 1
+                
+        return 0

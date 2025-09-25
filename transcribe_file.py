@@ -1,19 +1,21 @@
 import whisper
-import asyncio
-from pathlib import Path
-
-model = whisper.load_model('tiny')
+import os
 
 async def transcribe_file(file_path):
-   
-    normalized_path = file_path.replace('/', '/')
-    full_path = Path(normalized_path)
-    path_for_whisper = fr"{full_path.absolute()}"
-
-    result = await asyncio.get_event_loop().run_in_executor(
-        None,
-        model.transcribe,
-        path_for_whisper
-    )
     
-    return result
+    try:
+        norm_path = os.path.normpath(file_path)
+   
+        if not os.path.exists(norm_path):
+            raise FileNotFoundError("File not found")
+        
+        model = whisper.load_model('tiny')
+
+        result = model.transcribe(file_path)
+
+        return result["segments"]
+    
+    except Exception as e:
+        raise
+
+    
